@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="ja">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>数式スキャナー | Formula Note</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f7f7f2;color:#17382e;font:16px/1.65 system-ui,sans-serif}header{border-bottom:1px solid #cbd3c9;padding:16px max(6vw,20px);display:flex;gap:12px;align-items:center;font:600 20px Georgia,serif}header b{background:#1c513f;color:white;border-radius:9px;padding:4px 12px;font:italic 26px Georgia}main{max-width:1110px;margin:auto;padding:48px 24px}h1{font-size:clamp(32px,5vw,54px);line-height:1.2;margin:0;letter-spacing:-.04em}p{color:#526459}section{background:#fff;border:1px solid #cbd3c9;border-radius:17px;padding:24px;min-width:0}h2{font-size:18px;margin:0 0 16px}.grid{margin-top:30px;display:grid;grid-template-columns:1.1fr 1fr;gap:18px}.stage{position:relative;height:240px;border:1px dashed #9bb3a1;border-radius:10px;display:grid;place-items:center;overflow:hidden;background-color:#eff4e9;background-image:linear-gradient(#dce7d77a 1px,transparent 1px),linear-gradient(90deg,#dce7d77a 1px,transparent 1px);background-size:18px 18px}.example{transform:rotate(-5deg);background:#fffef7;padding:18px 35px;box-shadow:2px 5px 12px #254a3020;font:italic 40px Georgia,serif}.example small{display:block;text-align:center;font:12px system-ui;color:#69786c}.stage img,video{width:100%;height:100%;object-fit:contain;position:absolute;inset:0;background:#eaf0e7}[hidden]{display:none!important}.actions{display:flex;gap:8px;flex-wrap:wrap;margin:14px 0}button{border:1px solid #a3b3a7;border-radius:8px;background:white;color:#174331;padding:10px 14px;font:600 14px system-ui;cursor:pointer}button:hover:enabled{background:#eef4ec}button:disabled{opacity:.48;cursor:default}.primary{width:100%;background:#20563e;color:white}.primary:hover:enabled{background:#173f30}textarea{width:100%;height:240px;resize:vertical;background:#f7f8f4;color:#213c2e;border:1px solid #c5d0c3;border-radius:10px;padding:16px;font:16px/1.65 Consolas,monospace}#status{min-height:1.6em;font-size:14px}dialog{width:min(540px,94vw);border:0;border-radius:14px}dialog video{position:static;height:300px}dialog::backdrop{background:#12241cc9}@media(max-width:700px){main{padding:28px 16px}.grid{grid-template-columns:1fr}section{padding:18px}.stage,textarea{height:200px}}
+</style>
+<header><b>ƒ</b> Formula Note</header>
+<main><h1>数式スキャナー</h1><p>数式をひとつ、大きく撮影してください。写真から編集できる LaTeX コードを読み取ります。</p>
+<div class="grid"><section><h2>数式の写真</h2>
+<div class="stage"><div class="example">a² + b² = c²<small>撮影例</small></div><img id="photo" alt="変換する数式の写真" hidden></div>
+<div class="actions"><button id="camera">カメラで撮る</button><button id="choose">画像を選ぶ</button></div>
+<input type="file" id="file" accept="image/*" hidden><input type="file" id="capture" accept="image/*" capture="environment" hidden>
+<button id="convert" class="primary" disabled>LaTeX に変換</button></section>
+<section><h2><label for="result">LaTeX コード</label></h2><textarea id="result" spellcheck="false" placeholder="ここに変換結果が表示されます"></textarea><div class="actions"><button id="copy" disabled>コードをコピー</button></div></section></div>
+<p id="status" role="status">初回の変換時に認識モデルをダウンロードします。画像は端末内で処理します。</p></main>
+<dialog id="dialog"><video id="video" autoplay muted playsinline></video><div class="actions"><button id="shot">撮影する</button><button id="close">閉じる</button></div></dialog>
+<script type="module">
+const el = id => document.getElementById(id);
+const photo = el('photo'), result = el('result'), dialog = el('dialog'), video = el('video');
+let reader, stream, busy = false, selection = 0;
+function status(message){ el('status').textContent = message; }
+function refresh(){
+  el('convert').disabled = busy || photo.hidden;
+  el('camera').disabled = el('choose').disabled = busy;
+  el('copy').disabled = !result.value.trim();
+}
+async function selectImage(file){
+  if (!file || busy) return;
+  const request = ++selection;
+  const url = URL.createObjectURL(file), image = new Image();
+  image.src = url;
+  try {
+    await image.decode();
+    if(request !== selection || busy) return;
+    const canvas = document.createElement('canvas');
+    const scale = Math.min(1, 1800 / Math.max(image.width,image.height));
+    canvas.width = Math.max(1, Math.round(image.width*scale));
+    canvas.height = Math.max(1, Math.round(image.height*scale));
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = 'white'; ctx.fillRect(0,0,canvas.width,canvas.height);
+    ctx.drawImage(image,0,0,canvas.width,canvas.height);
+    photo.src = canvas.toDataURL('image/png'); photo.hidden = false;
+    result.value = ''; status('写真を確認して「LaTeX に変換」を押してください。');
+  } catch { status('画像を開けませんでした。JPEG または PNG を選んでください。'); }
+  finally { URL.revokeObjectURL(url); refresh(); }
+}
+for(const id of ['file','capture']) el(id).onchange = event => {
+  selectImage(event.target.files[0]); event.target.value = '';
+};
+el('choose').onclick = () => el('file').click();
+el('camera').onclick = async () => {
+  if (matchMedia('(pointer: coarse)').matches || !navigator.mediaDevices?.getUserMedia){
+    el('capture').click(); return;
+  }
+  el('camera').disabled = true;
+  try{
+    stream = await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'}},audio:false});
+    video.srcObject = stream; dialog.showModal();
+  } catch { status('カメラを開けません。カメラの使用を許可するか、「画像を選ぶ」で写真を開いてください。'); }
+  finally { refresh(); }
+};
+dialog.onclose = () => { stream?.getTracks().forEach(track=>track.stop()); stream=null; video.srcObject=null; };
+el('close').onclick = () => dialog.close();
+el('shot').onclick = () => {
+  if (!video.videoWidth) return;
+  const canvas = document.createElement('canvas'); canvas.width=video.videoWidth; canvas.height=video.videoHeight;
+  canvas.getContext('2d').drawImage(video,0,0); dialog.close(); canvas.toBlob(selectImage,'image/png');
+};
+el('convert').onclick = async () => {
+  busy=true; refresh(); status('認識モデルを準備しています。初回は時間がかかります。');
+  try{
+    if (!reader){
+      const {pipeline,env} = await import('https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.7.2/dist/transformers.min.js');
+      env.allowLocalModels=false; env.backends.onnx.wasm.numThreads=1;
+      reader=await pipeline('image-to-text','Xenova/texify',{device:'wasm',dtype:'q8',progress_callback:event=>{
+        if(event.status==='progress' && event.total) status('モデルを読み込み中　'+event.file+'　'+Math.round(event.progress)+'%');
+      }});
+    }
+    status('数式を読み取っています…');
+    const output=await reader(photo.src,{max_new_tokens:384});
+    const latex=output[0]?.generated_text?.trim();
+    if(!latex) throw new Error('数式を検出できませんでした。');
+    result.value=latex; status('変換しました。写真と見比べて、必要な箇所を編集してください。');
+  } catch(error){ status('変換できませんでした。通信環境と端末の空きメモリを確認して再試行してください。 '+error.message); }
+  finally{ busy=false; refresh(); }
+};
+result.oninput=refresh;
+el('copy').onclick=async()=>{
+  try{ await navigator.clipboard.writeText(result.value); status('LaTeX コードをコピーしました。'); }
+  catch{result.focus(); result.select(); status('コードを選択しました。端末のコピー操作でコピーしてください。');}
+};
+</script></html>
